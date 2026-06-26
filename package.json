@@ -1,14 +1,13 @@
 {
-  "name": "bolt",
-  "description": "An AI Agent",
+  "name": "forjinn",
+  "description": "Forjinn — AI app builder",
   "private": true,
   "license": "MIT",
   "sideEffects": false,
   "type": "module",
   "version": "1.0.0",
   "author": {
-    "name": "bolt.diy team",
-    "email": "maintainers@bolt.diy"
+    "name": "Forjinn team"
   },
   "scripts": {
     "deploy": "npm run build && wrangler pages deploy",
@@ -22,9 +21,11 @@
     "start:unix": "bindings=$(./bindings.sh) && wrangler pages dev ./build/client $bindings",
     "start": "node -e \"const { spawn } = require('child_process'); const isWindows = process.platform === 'win32'; const cmd = isWindows ? 'npm run start:windows' : 'npm run start:unix'; const child = spawn(cmd, { shell: true, stdio: 'inherit' }); child.on('exit', code => process.exit(code));\"",
     "dockerstart": "bindings=$(./bindings.sh) && wrangler pages dev ./build/client $bindings --ip 0.0.0.0 --port 5173 --no-show-interactive-dev-session",
-    "dockerrun": "docker run -it -d --name bolt-ai-live -p 5173:5173 --env-file .env.local bolt-ai",
-    "dockerbuild:prod": "docker build -t bolt-ai:production -t bolt-ai:latest --target bolt-ai-production .",
-    "dockerbuild": "docker build -t bolt-ai:development -t bolt-ai:latest --target development .",
+    "forjinn:internal": "bindings=$(./bindings.sh) && wrangler pages dev ./build/client $bindings --ip 127.0.0.1 --port 5174 --no-show-interactive-dev-session",
+    "forjinn:gateway": "node forjinn-gateway/server.mjs",
+    "dockerrun": "docker run -it -d --name forjinn-live -p 5173:5173 --env-file .env.local forjinn",
+    "dockerbuild:prod": "docker build -t forjinn:production -t forjinn:latest --target forjinn-production .",
+    "dockerbuild": "docker build -t forjinn:development -t forjinn:latest --target development .",
     "typecheck": "tsc",
     "typegen": "wrangler types",
     "preview": "pnpm run build && pnpm run start",

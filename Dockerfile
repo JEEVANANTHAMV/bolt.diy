@@ -29,20 +29,26 @@ RUN pnpm install --offline --frozen-lockfile
 # Build the Remix app (SSR + client)
 RUN NODE_OPTIONS=--max-old-space-size=4096 pnpm run build
 
-# ---- production dependencies stage ----
-FROM build AS prod-deps
-
-# Keep only production deps for runtime
-RUN pnpm prune --prod --ignore-scripts
+# Install the Forjinn gateway (Node auth/admin/proxy layer) and its native deps (better-sqlite3).
+# build-essential is needed only if a prebuilt better-sqlite3 binary isn't available.
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
+  && cd forjinn-gateway && npm install --omit=dev --no-audit --no-fund \
+  && cd .. && rm -rf /var/lib/apt/lists/*
 
 
 # ---- production stage ----
-FROM prod-deps AS bolt-ai-production
+# Based on the full build stage (not a pruned prod-deps): the Forjinn gateway spawns `wrangler`
+# at runtime, and wrangler is a devDependency — pruning it would break the app.
+FROM build AS forjinn-production
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV PORT=5173
 ENV HOST=0.0.0.0
+# Gateway runs on PORT (public); the bolt app runs on this internal port behind the proxy.
+ENV FORJINN_INTERNAL_PORT=5174
+# SQLite store for users/sessions/metrics — mount a volume here to persist across restarts.
+ENV FORJINN_DB_PATH=/app/forjinn-data/forjinn.db
 
 # Non-sensitive build arguments
 ARG VITE_LOG_LEVEL=debug
@@ -54,34 +60,28 @@ ENV WRANGLER_SEND_METRICS=false \
     DEFAULT_NUM_CTX=${DEFAULT_NUM_CTX} \
     RUNNING_IN_DOCKER=true
 
-# Note: API keys should be provided at runtime via docker run -e or docker-compose
-# Example: docker run -e OPENAI_API_KEY=your_key_here ...
+# Note: model endpoints, LDAP, and admin/session secrets are provided at runtime via
+# docker run -e / docker-compose (see docker-compose.yaml and .env.example).
 
-# Install curl for healthchecks and copy bindings script
+# Install curl for healthchecks
 RUN apt-get update && apt-get install -y --no-install-recommends curl \
   && rm -rf /var/lib/apt/lists/*
-
-# Copy built files and scripts
-COPY --from=prod-deps /app/build /app/build
-COPY --from=prod-deps /app/node_modules /app/node_modules
-COPY --from=prod-deps /app/package.json /app/package.json
-COPY --from=prod-deps /app/bindings.sh /app/bindings.sh
 
 # Pre-configure wrangler to disable metrics
 RUN mkdir -p /root/.config/.wrangler && \
     echo '{"enabled":false}' > /root/.config/.wrangler/metrics.json
 
-# Make bindings script executable
-RUN chmod +x /app/bindings.sh
+# Writable directory for the SQLite store and make bindings script executable
+RUN mkdir -p /app/forjinn-data && chmod +x /app/bindings.sh
 
 EXPOSE 5173
 
-# Healthcheck for deployment platforms
-HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=5 \
-  CMD curl -fsS http://localhost:5173/ || exit 1
+# Healthcheck hits the gateway's unauthenticated endpoint (longer start period for wrangler cold start)
+HEALTHCHECK --interval=10s --timeout=3s --start-period=25s --retries=12 \
+  CMD curl -fsS http://localhost:5173/healthz || exit 1
 
-# Start using dockerstart script with Wrangler
-CMD ["pnpm", "run", "dockerstart"]
+# Start the Forjinn gateway, which spawns the bolt app (wrangler) and reverse-proxies to it.
+CMD ["node", "forjinn-gateway/server.mjs"]
 
 
 # ---- development stage ----

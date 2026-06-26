@@ -1,21 +1,31 @@
-# bolt.diy
+# Forjinn
 
-[![bolt.diy: AI-Powered Full-Stack Web Development in the Browser](./public/social_preview_index.jpg)](https://bolt.diy)
+**Forjinn** is a self-hosted AI app builder for your organization. Employees sign in with their
+corporate credentials (LDAP), get **free** access to two company-hosted models — **Fast** and
+**Powerful** (both vLLM, OpenAI-compatible endpoints) — and build full-stack apps right in the
+browser. No personal API keys required.
 
-Welcome to bolt.diy, the official open source version of Bolt.new, which allows you to choose the LLM that you use for each prompt! Currently, you can use OpenAI, Anthropic, Ollama, OpenRouter, Gemini, LMStudio, Mistral, xAI, HuggingFace, DeepSeek, Groq, Cohere, Together, Perplexity, Moonshot (Kimi), Hyperbolic, GitHub Models, Amazon Bedrock, and OpenAI-like providers - and it is easily extended to use any other model supported by the Vercel AI SDK! See the instructions below for running this locally and extending it to include more models.
+Forjinn adds, on top of the app-builder:
 
------
-Check the [bolt.diy Docs](https://stackblitz-labs.github.io/bolt.diy/) for more official installation instructions and additional information.
+- **LDAP sign-in** — a Node gateway authenticates users against your directory; an admin can configure
+  the LDAP URL and restrictions at runtime.
+- **Admin dashboard** — usage metrics (users, active sessions, AI interactions, deployments) and
+  per-user controls (block/unblock, allowed groups), backed by a local SQLite store.
+- **Two free models** — a Fast/Powerful toggle in the chat box; endpoints are configured by the
+  operator via environment variables.
 
------
-Also [this pinned post in our community](https://thinktank.ottomator.ai/t/videos-tutorial-helpful-content/3243) has a bunch of incredible resources for running and deploying bolt.diy yourself!
+See [Forjinn deployment](#forjinn-deployment) below for environment variables and running the container.
 
-We have also launched an experimental agent called the "bolt.diy Expert" that can answer common questions about bolt.diy. Find it here on the [oTTomator Live Agent Studio](https://studio.ottomator.ai/).
-
-bolt.diy was originally started by [Cole Medin](https://www.youtube.com/@ColeMedin) but has quickly grown into a massive community effort to build the BEST open source AI coding assistant!
+> **Built on bolt.diy.** Forjinn is a fork of the excellent open-source
+> [bolt.diy](https://github.com/stackblitz-labs/bolt.diy) by StackBlitz Labs and the bolt.diy
+> community (originally started by [Cole Medin](https://www.youtube.com/@ColeMedin)). The underlying
+> app-builder engine is bolt.diy; Forjinn layers on branding, auth, model curation, and admin tooling.
+> The app can still use any provider supported by the Vercel AI SDK (OpenAI, Anthropic, Ollama,
+> OpenRouter, Gemini, Mistral, and more) when configured.
 
 ## Table of Contents
 
+- [Forjinn deployment](#forjinn-deployment)
 - [Join the Community](#join-the-community)
 - [Recent Major Additions](#recent-major-additions)
 - [Features](#features)
@@ -28,6 +38,52 @@ bolt.diy was originally started by [Cole Medin](https://www.youtube.com/@ColeMed
 - [Contributing](#contributing)
 - [Roadmap](#roadmap)
 - [FAQ](#faq)
+
+## Forjinn deployment
+
+Forjinn ships as a single Docker container. A thin **Node gateway** is the entrypoint: it
+authenticates users (LDAP), tracks usage, serves the **admin console**, and reverse-proxies all
+other traffic to the bolt app it runs internally. The bolt app itself is unchanged.
+
+### Architecture
+
+```
+Browser ──:5173──► Forjinn gateway (Node/Express)
+                     • /login, /logout         → LDAP sign-in
+                     • /admin, /api/forjinn/*   → metrics + LDAP config (admin only)
+                     • everything else          → session required, else proxied ──:5174──► bolt app (wrangler)
+                     • SQLite (forjinn-data/)   → users · sessions · events
+```
+
+### Run it
+
+```bash
+cp .env.example .env.local        # set FORJINN_* + LDAP_* + FORJINN_ADMIN_PASSWORD + FORJINN_SESSION_SECRET
+docker compose --profile production up --build
+# open http://localhost:5173
+```
+
+- **Models:** users get a free **Fast / Powerful** toggle in the chat box. Point
+  `FORJINN_FAST_*` / `FORJINN_POWERFUL_*` at your vLLM (OpenAI-compatible) endpoints. No personal
+  API keys are required by end users.
+- **Sign-in:** the bootstrap admin (`FORJINN_ADMIN_USERNAME` / `FORJINN_ADMIN_PASSWORD`) lets you
+  reach `/admin` and configure LDAP before any directory is connected. Once LDAP is enabled,
+  employees sign in with corporate credentials.
+- **Admin console (`/admin`):** total/active users, logins, AI interactions, deployments; a users
+  table with **block/unblock**; and an editable **LDAP** form (URL, bind template or service+search,
+  allowed groups, admin group) with a *test connection* button.
+- **Persistence:** users/sessions/metrics live in SQLite under `forjinn-data/` (a named Docker
+  volume). Set `FORJINN_SESSION_SECRET` so sessions survive restarts.
+
+### Notes & limitations
+
+- Apps run **client-side** in browser WebContainers, so "running/deployed apps" are approximated by
+  active sessions and deploy-endpoint calls; chat requests are counted as **AI interactions** (turns).
+- Per-user chat history remains in the browser (IndexedDB); it is not centralized server-side.
+- The dev profile (`pnpm run dev` / `--profile development`) runs the bolt app **without** the gateway
+  or auth — auth/admin apply to the production container.
+- LDAP uses `ldapjs`; if you prefer an actively-maintained client, `ldapts` is a drop-in alternative
+  to wire into `forjinn-gateway/lib/ldap.mjs`.
 
 ## Join the community
 

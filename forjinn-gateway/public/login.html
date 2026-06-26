@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in · Forjinn</title>
+    <link rel="icon" href="/forjinn-assets/favicon.svg" />
+    <link rel="stylesheet" href="/forjinn-assets/forjinn.css" />
+  </head>
+  <body>
+    <div class="login-wrap">
+      <form class="card" method="POST" action="/login">
+        <img class="logo" src="/forjinn-assets/forjinn-logo.svg" alt="Forjinn" />
+        <p class="subtitle">Sign in to build apps with Forjinn</p>
+
+        <div class="alert" id="alert"></div>
+
+        <input type="hidden" name="next" id="next" value="/" />
+
+        <label for="username">Username</label>
+        <input type="text" id="username" name="username" autocomplete="username" autofocus required />
+
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" required />
+
+        <button class="btn" type="submit">Sign in</button>
+
+        <p class="note">Use your corporate (LDAP) credentials.</p>
+      </form>
+    </div>
+
+    <script>
+      (function () {
+        var params = new URLSearchParams(location.search);
+        var next = params.get('next');
+
+        if (next && next.startsWith('/') && !next.startsWith('//')) {
+          document.getElementById('next').value = next;
+        }
+
+        var messages = {
+          missing: 'Please enter your username and password.',
+          invalid: 'Invalid username or password.',
+          blocked: 'Your account has been blocked. Contact your administrator.',
+          not_authorized: 'You are not authorized to access Forjinn.',
+          ldap_error: 'Could not reach the directory server. Please try again.',
+          no_auth: 'Sign-in is not configured yet. Contact your administrator.',
+        };
+        var err = params.get('error');
+
+        if (err && messages[err]) {
+          var box = document.getElementById('alert');
+          box.textContent = messages[err];
+          box.style.display = 'block';
+        }
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Admin · Forjinn</title>
+    <link rel="icon" href="/forjinn-assets/favicon.svg" />
+    <link rel="stylesheet" href="/forjinn-assets/forjinn.css" />
+  </head>
+  <body>
+    <div class="topbar">
+      <img src="/forjinn-assets/forjinn-logo.svg" alt="Forjinn" />
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span class="muted">Admin console</span>
+        <a class="btn secondary" href="/">Open app</a>
+        <form method="POST" action="/logout" style="margin: 0">
+          <button class="btn secondary" type="submit">Sign out</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="container">
+      <h1>Usage &amp; metrics</h1>
+      <p class="muted" id="generated">Loading…</p>
+
+      <div class="grid" id="stats"></div>
+
+      <div class="panel">
+        <h2>Top users (by AI interactions)</h2>
+        <table id="topUsersTable">
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>AI interactions</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="panel">
+        <h2>Users &amp; access control</h2>
+        <table id="usersTable">
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Status</th>
+              <th>Logins</th>
+              <th>Last seen</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="panel">
+        <h2>LDAP / directory sign-in</h2>
+        <p class="muted">
+          Configure how users authenticate. Use either a direct-bind template <em>or</em> a service
+          account + search base. Changes take effect immediately for new sign-ins.
+        </p>
+
+        <div class="row2">
+          <div>
+            <label>Enable LDAP sign-in</label>
+            <select id="enabled">
+              <option value="true">Enabled</option>
+              <option value="false">Disabled</option>
+            </select>
+          </div>
+          <div>
+            <label>LDAP URL</label>
+            <input type="text" id="url" placeholder="ldaps://ldap.corp.example.com:636" />
+          </div>
+        </div>
+
+        <label>Bind DN template (direct bind) — use <code>{{username}}</code></label>
+        <input type="text" id="bindDnTemplate" placeholder="uid={{username}},ou=people,dc=corp,dc=com" />
+
+        <div class="row2">
+          <div>
+            <label>Search base (search + bind mode)</label>
+            <input type="text" id="searchBase" placeholder="ou=people,dc=corp,dc=com" />
+          </div>
+          <div>
+            <label>User filter</label>
+            <input type="text" id="userFilter" placeholder="(uid={{username}})" />
+          </div>
+        </div>
+
+        <div class="row2">
+          <div>
+            <label>Service account DN (for search mode)</label>
+            <input type="text" id="serviceDn" placeholder="cn=svc-forjinn,dc=corp,dc=com" />
+          </div>
+          <div>
+            <label>Service account password</label>
+            <input type="password" id="servicePassword" placeholder="(leave blank to keep existing)" />
+          </div>
+        </div>
+
+        <div class="row2">
+          <div>
+            <label>Allowed groups (comma-separated, optional)</label>
+            <input type="text" id="allowedGroups" placeholder="forjinn-users, engineering" />
+          </div>
+          <div>
+            <label>Admin group (optional)</label>
+            <input type="text" id="adminGroup" placeholder="forjinn-admins" />
+          </div>
+        </div>
+
+        <div class="row2">
+          <div>
+            <label>Reject invalid TLS certificates</label>
+            <select id="tlsRejectUnauthorized">
+              <option value="true">Yes (recommended)</option>
+              <option value="false">No (self-signed)</option>
+            </select>
+          </div>
+          <div></div>
+        </div>
+
+        <div style="margin-top: 18px; display: flex; gap: 10px">
+          <button class="btn secondary" type="button" onclick="testLdap()">Test connection</button>
+          <button class="btn" style="width: auto; margin: 0" type="button" onclick="saveLdap()">Save settings</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+      const api = (p, opts) => fetch('/api/forjinn' + p, Object.assign({ credentials: 'same-origin' }, opts));
+
+      function toast(msg, ok) {
+        const t = document.getElementById('toast');
+        t.textContent = msg;
+        t.style.borderColor = ok ? 'var(--green)' : 'var(--red)';
+        t.style.display = 'block';
+        clearTimeout(window.__tt);
+        window.__tt = setTimeout(() => (t.style.display = 'none'), 4000);
+      }
+
+      function fmtTime(ms) {
+        if (!ms) return '—';
+        const d = new Date(ms);
+        return d.toLocaleString();
+      }
+
+      async function loadMetrics() {
+        const r = await api('/admin/metrics');
+        if (!r.ok) {
+          document.getElementById('generated').textContent = 'Failed to load metrics.';
+          return;
+        }
+        const m = await r.json();
+        const cards = [
+          ['Total users', m.totalUsers],
+          ['Active now', m.activeUsers],
+          ['Logins today', m.loginsToday],
+          ['Total logins', m.totalLogins],
+          ['AI interactions', m.aiInteractions],
+          ['Interactions today', m.aiInteractionsToday],
+          ['Deployments', m.deployments],
+        ];
+        document.getElementById('stats').innerHTML = cards
+          .map((c) => `<div class="stat"><div class="num">${c[1]}</div><div class="lbl">${c[0]}</div></div>`)
+          .join('');
+        document.getElementById('generated').textContent =
+          'Active window: ' + Math.round(m.activeWindowSeconds / 60) + ' min · updated ' + fmtTime(m.generatedAt);
+
+        const tb = document.querySelector('#topUsersTable tbody');
+        tb.innerHTML = (m.topUsers || [])
+          .map((u) => `<tr><td>${esc(u.username)}</td><td>${u.interactions}</td></tr>`)
+          .join('') || '<tr><td colspan="2" class="muted">No activity yet</td></tr>';
+      }
+
+      function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      }
+
+      async function loadUsers() {
+        const r = await api('/admin/users');
+        if (!r.ok) return;
+        const { users } = await r.json();
+        const tb = document.querySelector('#usersTable tbody');
+        tb.innerHTML =
+          users
+            .map((u) => {
+              const status =
+                u.status === 'blocked'
+                  ? '<span class="pill blocked">blocked</span>'
+                  : '<span class="pill active">active</span>';
+              const admin = u.is_admin ? '<span class="pill admin">admin</span>' : '';
+              const action =
+                u.status === 'blocked'
+                  ? `<button class="btn secondary" onclick="setBlock('${esc(u.username)}',false)">Unblock</button>`
+                  : `<button class="btn danger" onclick="setBlock('${esc(u.username)}',true)">Block</button>`;
+              return `<tr><td>${esc(u.display_name || u.username)}<div class="muted">${esc(u.username)}</div></td>
+                <td>${status}${admin}</td><td>${u.login_count}</td><td>${fmtTime(u.last_seen)}</td><td style="text-align:right">${action}</td></tr>`;
+            })
+            .join('') || '<tr><td colspan="5" class="muted">No users yet</td></tr>';
+      }
+
+      async function setBlock(username, block) {
+        const r = await api('/admin/users/' + encodeURIComponent(username) + (block ? '/block' : '/unblock'), {
+          method: 'POST',
+        });
+        if (r.ok) {
+          toast((block ? 'Blocked ' : 'Unblocked ') + username, true);
+          loadUsers();
+          loadMetrics();
+        } else {
+          toast('Action failed', false);
+        }
+      }
+
+      function ldapFromForm() {
+        return {
+          enabled: document.getElementById('enabled').value === 'true',
+          url: document.getElementById('url').value.trim(),
+          bindDnTemplate: document.getElementById('bindDnTemplate').value.trim(),
+          searchBase: document.getElementById('searchBase').value.trim(),
+          userFilter: document.getElementById('userFilter').value.trim(),
+          serviceDn: document.getElementById('serviceDn').value.trim(),
+          servicePassword: document.getElementById('servicePassword').value,
+          allowedGroups: document.getElementById('allowedGroups').value.trim(),
+          adminGroup: document.getElementById('adminGroup').value.trim(),
+          tlsRejectUnauthorized: document.getElementById('tlsRejectUnauthorized').value === 'true',
+        };
+      }
+
+      async function loadLdap() {
+        const r = await api('/admin/ldap');
+        if (!r.ok) return;
+        const { ldap } = await r.json();
+        if (!ldap) return;
+        document.getElementById('enabled').value = String(!!ldap.enabled);
+        document.getElementById('url').value = ldap.url || '';
+        document.getElementById('bindDnTemplate').value = ldap.bindDnTemplate || '';
+        document.getElementById('searchBase').value = ldap.searchBase || '';
+        document.getElementById('userFilter').value = ldap.userFilter || '';
+        document.getElementById('serviceDn').value = ldap.serviceDn || '';
+        document.getElementById('allowedGroups').value = ldap.allowedGroups || '';
+        document.getElementById('adminGroup').value = ldap.adminGroup || '';
+        document.getElementById('tlsRejectUnauthorized').value = String(ldap.tlsRejectUnauthorized !== false);
+        if (ldap.hasServicePassword) {
+          document.getElementById('servicePassword').placeholder = '•••••••• (saved — leave blank to keep)';
+        }
+      }
+
+      async function testLdap() {
+        toast('Testing connection…', true);
+        const r = await api('/admin/ldap/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(ldapFromForm()),
+        });
+        const res = await r.json();
+        toast(res.message || (res.ok ? 'OK' : 'Failed'), !!res.ok);
+      }
+
+      async function saveLdap() {
+        const r = await api('/admin/ldap', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(ldapFromForm()),
+        });
+        if (r.ok) {
+          toast('LDAP settings saved', true);
+          loadLdap();
+        } else {
+          toast('Save failed', false);
+        }
+      }
+
+      loadMetrics();
+      loadUsers();
+      loadLdap();
+      setInterval(loadMetrics, 15000);
+    </script>
+  </body>
+</html>

@@ -1,47 +1,59 @@
 services:
   app-prod:
-    image: bolt-ai:production
+    image: forjinn:production
     build:
       context: .
       dockerfile: Dockerfile
-      target: bolt-ai-production
+      target: forjinn-production
     ports:
       - '5173:5173'
-    env_file: 
+    env_file:
       - '.env'
       - '.env.local'
     environment:
       - NODE_ENV=production
       - COMPOSE_PROFILES=production
-      # No strictly needed but serving as hints for Coolify
       - PORT=5173
-      - GROQ_API_KEY=${GROQ_API_KEY}
-      - HuggingFace_API_KEY=${HuggingFace_API_KEY}
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
-      - OPEN_ROUTER_API_KEY=${OPEN_ROUTER_API_KEY}
-      - GOOGLE_GENERATIVE_AI_API_KEY=${GOOGLE_GENERATIVE_AI_API_KEY}
-      - OLLAMA_API_BASE_URL=${OLLAMA_API_BASE_URL}
-      - XAI_API_KEY=${XAI_API_KEY}
-      - TOGETHER_API_KEY=${TOGETHER_API_KEY}
-      - TOGETHER_API_BASE_URL=${TOGETHER_API_BASE_URL}
-      - AWS_BEDROCK_CONFIG=${AWS_BEDROCK_CONFIG}
+      - RUNNING_IN_DOCKER=true
       - VITE_LOG_LEVEL=${VITE_LOG_LEVEL:-debug}
       - DEFAULT_NUM_CTX=${DEFAULT_NUM_CTX:-32768}
-      - RUNNING_IN_DOCKER=true
+      # --- Forjinn curated models (vLLM OpenAI-compatible) ---
+      - FORJINN_FAST_API_BASE_URL=${FORJINN_FAST_API_BASE_URL}
+      - FORJINN_FAST_API_KEY=${FORJINN_FAST_API_KEY}
+      - FORJINN_FAST_MODEL=${FORJINN_FAST_MODEL}
+      - FORJINN_POWERFUL_API_BASE_URL=${FORJINN_POWERFUL_API_BASE_URL}
+      - FORJINN_POWERFUL_API_KEY=${FORJINN_POWERFUL_API_KEY}
+      - FORJINN_POWERFUL_MODEL=${FORJINN_POWERFUL_MODEL}
+      # --- Forjinn gateway: sessions + bootstrap admin ---
+      - FORJINN_SESSION_SECRET=${FORJINN_SESSION_SECRET}
+      - FORJINN_ADMIN_USERNAME=${FORJINN_ADMIN_USERNAME:-admin}
+      - FORJINN_ADMIN_PASSWORD=${FORJINN_ADMIN_PASSWORD}
+      - FORJINN_SECURE_COOKIE=${FORJINN_SECURE_COOKIE:-false}
+      # --- Forjinn gateway: LDAP seed (editable later in the admin UI) ---
+      - LDAP_ENABLED=${LDAP_ENABLED:-false}
+      - LDAP_URL=${LDAP_URL}
+      - LDAP_BIND_DN_TEMPLATE=${LDAP_BIND_DN_TEMPLATE}
+      - LDAP_SEARCH_BASE=${LDAP_SEARCH_BASE}
+      - LDAP_USER_FILTER=${LDAP_USER_FILTER}
+      - LDAP_SERVICE_DN=${LDAP_SERVICE_DN}
+      - LDAP_SERVICE_PASSWORD=${LDAP_SERVICE_PASSWORD}
+      - LDAP_ALLOWED_GROUPS=${LDAP_ALLOWED_GROUPS}
+      - LDAP_ADMIN_GROUP=${LDAP_ADMIN_GROUP}
+    volumes:
+      # Persist users / sessions / metrics across restarts.
+      - forjinn-data:/app/forjinn-data
     extra_hosts:
       - 'host.docker.internal:host-gateway'
-    command: pnpm run dockerstart
     profiles:
       - production
 
   app-dev:
-    image: bolt-ai:development
+    image: forjinn:development
     build:
       context: .
       dockerfile: Dockerfile
       target: development
-    env_file: 
+    env_file:
       - '.env'
       - '.env.local'
     environment:
@@ -52,20 +64,15 @@ services:
       - CHOKIDAR_USEPOLLING=true
       - WATCHPACK_POLLING=true
       - PORT=5173
-      - GROQ_API_KEY=${GROQ_API_KEY}
-      - HuggingFace_API_KEY=${HuggingFace_API_KEY}
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
-      - OPEN_ROUTER_API_KEY=${OPEN_ROUTER_API_KEY}
-      - XAI_API_KEY=${XAI_API_KEY}
-      - GOOGLE_GENERATIVE_AI_API_KEY=${GOOGLE_GENERATIVE_AI_API_KEY}
-      - OLLAMA_API_BASE_URL=${OLLAMA_API_BASE_URL}
-      - TOGETHER_API_KEY=${TOGETHER_API_KEY}
-      - TOGETHER_API_BASE_URL=${TOGETHER_API_BASE_URL}
-      - AWS_BEDROCK_CONFIG=${AWS_BEDROCK_CONFIG}
+      - RUNNING_IN_DOCKER=true
       - VITE_LOG_LEVEL=${VITE_LOG_LEVEL:-debug}
       - DEFAULT_NUM_CTX=${DEFAULT_NUM_CTX:-32768}
-      - RUNNING_IN_DOCKER=true
+      - FORJINN_FAST_API_BASE_URL=${FORJINN_FAST_API_BASE_URL}
+      - FORJINN_FAST_API_KEY=${FORJINN_FAST_API_KEY}
+      - FORJINN_FAST_MODEL=${FORJINN_FAST_MODEL}
+      - FORJINN_POWERFUL_API_BASE_URL=${FORJINN_POWERFUL_API_BASE_URL}
+      - FORJINN_POWERFUL_API_KEY=${FORJINN_POWERFUL_API_KEY}
+      - FORJINN_POWERFUL_MODEL=${FORJINN_POWERFUL_MODEL}
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     volumes:
@@ -79,20 +86,5 @@ services:
     command: pnpm run dev --host 0.0.0.0
     profiles: ['development', 'default']
 
-  app-prebuild:
-    image: ghcr.io/stackblitz-labs/bolt.diy:latest
-    ports:
-      - '5173:5173'
-    environment:
-      - NODE_ENV=production
-      - COMPOSE_PROFILES=production
-      # No strictly needed but serving as hints for Coolify
-      - PORT=5173
-      - OLLAMA_API_BASE_URL=http://127.0.0.1:11434
-      - DEFAULT_NUM_CTX=${DEFAULT_NUM_CTX:-32768}
-      - RUNNING_IN_DOCKER=true
-    extra_hosts:
-      - 'host.docker.internal:host-gateway'
-    command: pnpm run dockerstart
-    profiles:
-      - prebuilt
+volumes:
+  forjinn-data:
