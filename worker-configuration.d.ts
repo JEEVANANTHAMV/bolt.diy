@@ -19,4 +19,13 @@ interface Env {
   XAI_API_KEY: string;
   PERPLEXITY_API_KEY: string;
   AWS_BEDROCK_CONFIG: string;
+
+  // Forjinn curated models (vLLM OpenAI-compatible). Listed here so bindings.sh forwards them
+  // to the app as Cloudflare bindings inside Docker (where .env.local is not present).
+  FORJINN_FAST_API_BASE_URL: string;
+  FORJINN_FAST_API_KEY: string;
+  FORJINN_FAST_MODEL: string;
+  FORJINN_POWERFUL_API_BASE_URL: string;
+  FORJINN_POWERFUL_API_KEY: string;
+  FORJINN_POWERFUL_MODEL: string;
 }
